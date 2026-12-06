@@ -1,0 +1,356 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+<title>폰 VR 링크</title>
+<style>
+:root{--bg:#0b1020;--panel:#151c33;--line:#26305a;--fg:#e8ecff;--mute:#8d97c4;--acc:#4f7cff;--ok:#4ade80;--warn:#fbbf24}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--fg);font:16px/1.5 system-ui,-apple-system,"Noto Sans KR",sans-serif;-webkit-user-select:none;user-select:none;touch-action:manipulation}
+.view{min-height:100%;padding:24px 16px;max-width:720px;margin:0 auto}
+h1{font-size:1.6rem;margin:0 0 4px}
+p.sub{color:var(--mute);margin:0 0 24px}
+.btn{display:block;width:100%;padding:16px;border-radius:12px;border:1px solid var(--line);background:var(--panel);color:var(--fg);font-size:1.05rem;text-align:left;margin-bottom:12px}
+.btn.primary{background:var(--acc);border-color:var(--acc);text-align:center;font-weight:700}
+.btn small{display:block;color:var(--mute);font-size:.85rem}
+.code{font:700 3.2rem/1 ui-monospace,Menlo,monospace;letter-spacing:.25em;text-align:center;padding:24px 0;background:var(--panel);border:1px solid var(--line);border-radius:12px;margin:16px 0}
+.chips{display:flex;gap:8px;flex-wrap:wrap;margin:12px 0}
+.chip{padding:6px 12px;border-radius:99px;border:1px solid var(--line);color:var(--mute);font-size:.9rem}
+.chip.on{color:var(--ok);border-color:var(--ok)}
+input{width:100%;padding:16px;font:700 2rem ui-monospace,Menlo,monospace;letter-spacing:.3em;text-align:center;border-radius:12px;border:1px solid var(--line);background:var(--panel);color:var(--fg);margin-bottom:12px;-webkit-user-select:text;user-select:text}
+#spec{width:100%;aspect-ratio:16/9;border-radius:12px;border:1px solid var(--line);display:block;background:#000}
+.msg{color:var(--warn);min-height:1.5em;margin:8px 0}
+.note{color:var(--mute);font-size:.88rem}
+#headset,#controller{position:fixed;inset:0;max-width:none;padding:0;margin:0;background:#000}
+#hsCanvas{position:absolute;inset:0;width:100%;height:100%;display:block}
+#hsLine{position:absolute;left:50%;top:0;bottom:0;width:2px;background:#000}
+#rot{position:absolute;inset:0;display:none;align-items:center;justify-content:center;text-align:center;background:var(--bg);padding:24px;z-index:5}
+@media (orientation:portrait){#headset #rot{display:flex}}
+#trig{position:absolute;left:16px;right:16px;bottom:calc(16px + env(safe-area-inset-bottom,0px));height:55%;border-radius:20px;border:2px solid var(--acc);background:var(--panel);color:var(--fg);font-size:1.6rem;font-weight:700}
+#trig.down{background:var(--acc)}
+#ctop{position:absolute;left:16px;right:16px;top:calc(16px + env(safe-area-inset-top,0px));display:flex;flex-direction:column;gap:12px}
+#recenter{padding:16px;border-radius:12px;border:1px solid var(--line);background:var(--panel);color:var(--fg);font-size:1.05rem}
+</style>
+</head>
+<body>
+
+<section class="view" id="home">
+  <h1>폰 VR 링크</h1>
+  <p class="sub">VR 기기 없이 노트북 1대와 폰 2대로 VR을 체험합니다.</p>
+  <button class="btn" id="goHost">💻 노트북에서 시작<small>연결 코드를 만들고 두 폰을 연결합니다</small></button>
+  <button class="btn" id="goJoin">📱 폰에서 연결<small>노트북에 표시된 6자리 코드를 입력합니다</small></button>
+  <p class="note">먼저 연결한 폰이 헤드셋(화면), 두 번째 폰이 컨트롤러가 됩니다. 모든 기기는 같은 Wi-Fi에 연결하세요.</p>
+</section>
+
+<section class="view" id="host" hidden>
+  <h1>연결 코드</h1>
+  <p class="sub">두 폰에서 이 페이지를 열고 아래 코드를 입력하세요.</p>
+  <div class="code" id="codeBox">······</div>
+  <div class="chips"><span class="chip" id="chHead">헤드셋 폰 대기 중</span><span class="chip" id="chCtrl">컨트롤러 폰 대기 중</span></div>
+  <div class="msg" id="hostMsg"></div>
+  <canvas id="spec"></canvas>
+  <p class="note">위 화면은 헤드셋 폰이 보고 있는 장면을 노트북에서 따라 보여 줍니다.</p>
+</section>
+
+<section class="view" id="join" hidden>
+  <h1>코드 입력</h1>
+  <p class="sub">노트북 화면의 6자리 숫자를 입력하세요.</p>
+  <div class="msg" id="envBox" hidden style="background:var(--panel);border:1px solid var(--warn);border-radius:12px;padding:12px"></div>
+  <button class="btn" id="askPerm">🧭 센서 권한 허용<small id="permStat">먼저 눌러서 동작/방향 센서를 허용하세요</small></button>
+  <input id="codeIn" inputmode="numeric" maxlength="6" placeholder="000000" autocomplete="off">
+  <button class="btn primary" id="doJoin">연결</button>
+  <div class="msg" id="joinMsg"></div>
+</section>
+
+<section class="view" id="headset" hidden>
+  <canvas id="hsCanvas"></canvas><div id="hsLine"></div>
+  <div id="rot"><div><h1>폰을 가로로 돌리세요</h1><p class="sub">그다음 VR 뷰어(카드보드형)에 끼우세요.</p></div></div>
+</section>
+
+<section class="view" id="controller" hidden>
+  <div id="ctop">
+    <div class="chip on" id="cStat">컨트롤러 연결됨</div>
+    <button id="recenter">중앙 맞추기</button>
+    <div class="note">폰을 세워 잡고 뒷면을 가리킬 방향으로 향하세요. 큐브를 가리키고 아래 버튼을 누르고 있으면 집어 옮길 수 있습니다.</div>
+  </div>
+  <button id="trig">잡기</button>
+</section>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+<script>
+const $=id=>document.getElementById(id);
+const rad=d=>d*Math.PI/180;
+function show(id){document.querySelectorAll('.view').forEach(v=>v.hidden=v.id!==id)}
+const PREFIX='phonevr-';
+
+/* ---------- 공용: 기기 방향 -> 쿼터니언 ---------- */
+const _z=new THREE.Vector3(0,0,1),_eu=new THREE.Euler(),_q0=new THREE.Quaternion(),_q1=new THREE.Quaternion(-Math.sqrt(.5),0,0,Math.sqrt(.5));
+function devQuat(q,a,b,g,o){_eu.set(b,a,-g,'YXZ');q.setFromEuler(_eu);q.multiply(_q1);q.multiply(_q0.setFromAxisAngle(_z,-o));return q}
+function screenAngle(){return rad((screen.orientation&&screen.orientation.angle)||window.orientation||0)}
+/* 성공하면 '' , 실패하면 사유 문자열을 돌려줌 */
+async function askSensors(){
+  try{
+    if(typeof DeviceOrientationEvent!=='undefined'&&typeof DeviceOrientationEvent.requestPermission==='function'){
+      const r=await DeviceOrientationEvent.requestPermission();
+      if(r!=='granted')return 'denied';
+    }
+    return '';
+  }catch(e){return (e&&e.name?e.name:'Error')+(e&&e.message?': '+e.message:'')}
+}
+/* 센서가 막히는 환경인지 미리 점검 */
+function envProblem(){
+  if(location.protocol==='file:')return '파일을 직접 연 상태입니다. 파일을 https 주소(GitHub Pages, Netlify 등)에 올려서 그 주소로 여세요.';
+  if(!window.isSecureContext)return '주소가 https가 아닙니다 (현재 '+location.protocol+'). 센서는 https 주소에서만 켜집니다.';
+  if(window.top!==window)return '다른 페이지/앱 안에 삽입된 상태라 센서가 막힙니다. Safari(아이폰) 또는 Chrome(안드로이드) 주소창에 주소를 직접 열어 주세요.';
+  if(/KAKAOTALK|NAVER|Instagram|FBAN|FBAV|DaumApps|Line\/|; wv\)|Whale/i.test(navigator.userAgent))return '앱 안의 간이 브라우저로 열린 것 같습니다. Safari(아이폰) 또는 Chrome(안드로이드)으로 직접 여세요.';
+  return '';
+}
+function trackOrientation(q,onTick){
+  window.addEventListener('deviceorientation',e=>{
+    if(e.alpha==null)return;
+    devQuat(q,rad(e.alpha),rad(e.beta),rad(e.gamma),screenAngle());
+    if(onTick)onTick();
+  });
+}
+
+/* ---------- 공용: 가상 세계 ---------- */
+function buildWorld(){
+  const scene=new THREE.Scene();
+  scene.background=new THREE.Color(0x0b1020);
+  scene.fog=new THREE.Fog(0x0b1020,10,36);
+  scene.add(new THREE.HemisphereLight(0xbfd4ff,0x222233,.95));
+  const d=new THREE.DirectionalLight(0xffffff,.8);d.position.set(3,6,2);scene.add(d);
+  scene.add(new THREE.GridHelper(40,40,0x4a6cff,0x24305a));
+  const cols=[0xff5c7a,0xffb84a,0x4ade80,0x38bdf8,0xa78bfa,0xf472b6,0xfacc15,0x2dd4bf],cubes=[];
+  for(let i=0;i<8;i++){
+    const a=i/8*Math.PI*2;
+    const m=new THREE.Mesh(new THREE.BoxGeometry(.5,.5,.5),new THREE.MeshLambertMaterial({color:cols[i],emissive:0x000000}));
+    m.position.set(Math.sin(a)*3,1.1+.3*(i%3),-Math.cos(a)*3);
+    scene.add(m);cubes.push(m);
+  }
+  const pts=[];for(let i=0;i<150;i++){pts.push((Math.random()-.5)*60,Math.random()*18+2,(Math.random()-.5)*60)}
+  const sg=new THREE.BufferGeometry();sg.setAttribute('position',new THREE.Float32BufferAttribute(pts,3));
+  scene.add(new THREE.Points(sg,new THREE.PointsMaterial({color:0xaabbff,size:.08})));
+  return {scene,cubes};
+}
+
+/* ---------- 홈 ---------- */
+$('goHost').onclick=()=>{show('host');startHost()};
+$('goJoin').onclick=()=>{show('join');$('codeIn').focus()};
+
+/* ---------- 노트북(호스트) ---------- */
+function startHost(){
+  const conns={headset:null,controller:null},rtt={headset:null,controller:null};
+  let peer,tries=0;
+  setInterval(()=>{for(const k in conns){const c=conns[k];if(c&&c.open)c.send({t:'ping',n:performance.now()})}},2000);
+  function open(){
+    const code=String(Math.floor(100000+Math.random()*900000));
+    peer=new Peer(PREFIX+code);
+    peer.on('open',()=>{$('codeBox').textContent=code;$('hostMsg').textContent=''});
+    peer.on('error',err=>{
+      if(err.type==='unavailable-id'&&tries++<5){open();return}
+      $('hostMsg').textContent='서버 연결 오류: '+err.type+' (인터넷 연결을 확인하세요)';
+    });
+    peer.on('connection',c=>{
+      c.on('open',()=>{
+        let role=null;
+        if(!conns.headset||!conns.headset.open)role='headset';
+        else if(!conns.controller||!conns.controller.open)role='controller';
+        if(!role){c.send({t:'full'});setTimeout(()=>c.close(),300);return}
+        conns[role]=c;c.send({t:'role',role});refresh();
+        c.on('data',m=>{
+          if(m.t==='pong'){rtt[role]=Math.round(performance.now()-m.n);refresh();return}
+          if(role==='controller'){if(conns.headset&&conns.headset.open)conns.headset.send(m)}
+          else if(m.t==='pose'){specT.fromArray(m.q)}
+          else if(m.t==='cubes'){m.c.forEach((p,i)=>specCubes[i]&&specCubes[i].position.fromArray(p))}
+        });
+        c.on('close',()=>{if(conns[role]===c)conns[role]=null;rtt[role]=null;refresh()});
+      });
+    });
+  }
+  function refresh(){
+    const h=conns.headset&&conns.headset.open,c=conns.controller&&conns.controller.open;
+    const ms=k=>rtt[k]!=null?' · 지연 '+rtt[k]+'ms':'';
+    $('chHead').className='chip'+(h?' on':'');$('chHead').textContent=h?'헤드셋 폰 연결됨'+ms('headset'):'헤드셋 폰 대기 중';
+    $('chCtrl').className='chip'+(c?' on':'');$('chCtrl').textContent=c?'컨트롤러 폰 연결됨'+ms('controller'):'컨트롤러 폰 대기 중';
+    if(h&&c)$('hostMsg').textContent='모두 연결되었습니다. 헤드셋 폰을 VR 뷰어에 끼우세요.';
+    else $('hostMsg').textContent='';
+  }
+  open();
+
+  const cv=$('spec'),r=new THREE.WebGLRenderer({canvas:cv,antialias:false});
+  r.setPixelRatio(1);
+  const w=buildWorld(),cam=new THREE.PerspectiveCamera(75,16/9,.05,100);
+  cam.position.set(0,1.6,0);
+  const specT=new THREE.Quaternion(),specCubes=w.cubes;
+  function size(){const W=cv.clientWidth;r.setSize(W,Math.round(W*9/16),false);cam.aspect=16/9;cam.updateProjectionMatrix()}
+  addEventListener('resize',size);size();
+  let lastDraw=0;
+  (function loop(t){requestAnimationFrame(loop);
+    if(t-lastDraw<33)return;lastDraw=t;   /* 노트북 미리보기는 30fps로 제한 */
+    cam.quaternion.slerp(specT,.4);
+    r.render(w.scene,cam)})(0);
+}
+
+/* ---------- 폰(참가자) ---------- */
+$('codeIn').addEventListener('input',e=>{e.target.value=e.target.value.replace(/\D/g,'')});
+let sensorOk=false;
+function setPerm(ok,txt){
+  sensorOk=ok;
+  $('permStat').textContent=txt;
+  $('askPerm').style.borderColor=ok?'var(--ok)':'var(--line)';
+  $('permStat').style.color=ok?'var(--ok)':'var(--mute)';
+}
+function showEnv(){
+  const p=envProblem(),b=$('envBox');
+  b.hidden=!p;b.textContent=p?'⚠ '+p:'';
+  return p;
+}
+showEnv();
+$('goJoin').addEventListener('click',showEnv);
+$('askPerm').onclick=async()=>{
+  const p=showEnv();
+  if(p){setPerm(false,'이 상태에서는 센서를 켤 수 없습니다. 위 안내를 먼저 해결하세요.');return}
+  if(typeof DeviceOrientationEvent==='undefined'){setPerm(false,'이 브라우저는 방향 센서를 지원하지 않습니다.');return}
+  setPerm(false,'권한 확인 중…');
+  const err=await askSensors();
+  if(err==='denied'){setPerm(false,'거부된 상태입니다. 아이폰: Safari를 완전히 종료 후 다시 열어 버튼을 누르세요. 그래도 안 되면 설정 > Safari > 모션 및 방향 접근 켜기. 안드로이드: 사이트 설정에서 모션 센서 허용.');return}
+  if(err){setPerm(false,'권한 요청 실패 ('+err+'). 아이폰은 Safari로 주소를 직접 열어야 합니다.');return}
+  let got=false;
+  const h=e=>{if(e.alpha!=null)got=true};
+  addEventListener('deviceorientation',h);
+  setTimeout(()=>{removeEventListener('deviceorientation',h);
+    setPerm(got,got?'센서 허용됨 ✓':'허용했지만 센서 신호가 없습니다. 센서가 있는 폰인지 확인하세요.')},1000);
+};
+$('doJoin').onclick=async()=>{
+  const code=$('codeIn').value.trim();
+  if(code.length!==6){$('joinMsg').textContent='6자리 코드를 입력하세요.';return}
+  if(!sensorOk){$('joinMsg').textContent='먼저 위의 센서 권한 허용 버튼을 누르세요.';return}
+  $('joinMsg').textContent='연결 중…';
+  const peer=new Peer();
+  peer.on('error',err=>{$('joinMsg').textContent=err.type==='peer-unavailable'?'코드가 맞지 않거나 노트북이 아직 준비되지 않았습니다.':'연결 오류: '+err.type});
+  peer.on('open',()=>{
+    const conn=peer.connect(PREFIX+code,{reliable:false,serialization:'json'});
+    const t=setTimeout(()=>{$('joinMsg').textContent='시간이 초과되었습니다. 같은 Wi-Fi인지 확인하고 다시 시도하세요.'},12000);
+    conn.on('open',()=>clearTimeout(t));
+    conn.on('data',m=>{
+      if(m.t==='ping'){conn.send({t:'pong',n:m.n});return}
+      if(m.t==='full'){$('joinMsg').textContent='이미 폰 2대가 연결되어 있습니다.';return}
+      if(m.t==='role'){m.role==='headset'?startHeadset(conn):startController(conn)}
+    });
+    conn.on('close',()=>{alert2('연결이 끊어졌습니다. 페이지를 새로고침하세요.')});
+  });
+};
+function alert2(t){document.body.insertAdjacentHTML('beforeend','<div style="position:fixed;inset:0;z-index:99;background:#0b1020;display:flex;align-items:center;justify-content:center;padding:24px;text-align:center"><div><h1>'+t+'</h1></div></div>')}
+
+/* ---------- 헤드셋 폰 ---------- */
+function startHeadset(conn){
+  show('headset');
+  try{document.documentElement.requestFullscreen&&document.documentElement.requestFullscreen()}catch(e){}
+  try{navigator.wakeLock&&navigator.wakeLock.request('screen').catch(()=>{})}catch(e){}
+  try{screen.orientation&&screen.orientation.lock&&screen.orientation.lock('landscape').catch(()=>{})}catch(e){}
+
+  const canvas=$('hsCanvas'),renderer=new THREE.WebGLRenderer({canvas,antialias:false,powerPreference:'high-performance'});
+  renderer.autoClear=false;renderer.setScissorTest(true);
+  /* 화질 자동 조절: 프레임이 떨어지면 해상도를 낮춰 렉을 막음 */
+  const maxRatio=Math.min(devicePixelRatio,1.5);let ratio=1,frames=0,tAcc=performance.now();
+  const {scene,cubes}=buildWorld();
+  const headQ=new THREE.Quaternion();
+  const rig=new THREE.Object3D();rig.position.set(0,1.6,0);scene.add(rig);
+  const camL=new THREE.PerspectiveCamera(80,1,.05,100),camR=new THREE.PerspectiveCamera(80,1,.05,100);
+  camL.position.x=-.032;camR.position.x=.032;rig.add(camL,camR);
+
+  const ctrl=new THREE.Group();ctrl.position.set(.25,1.25,-.3);scene.add(ctrl);
+  const lg=new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(0,0,0),new THREE.Vector3(0,0,-8)]);
+  const lm=new THREE.LineBasicMaterial({color:0x38bdf8});ctrl.add(new THREE.Line(lg,lm));
+  const cursor=new THREE.Mesh(new THREE.SphereGeometry(.05,12,12),new THREE.MeshBasicMaterial({color:0xffffff}));
+  cursor.visible=false;scene.add(cursor);
+
+  let W=0,H=0;
+  function size(){W=innerWidth;H=innerHeight;renderer.setPixelRatio(ratio);renderer.setSize(W,H,false);camL.aspect=camR.aspect=(W/2)/H;camL.updateProjectionMatrix();camR.updateProjectionMatrix()}
+  addEventListener('resize',size);size();
+
+  let gotSensor=false;
+  trackOrientation(headQ,()=>{gotSensor=true});
+  setTimeout(()=>{if(!gotSensor)alert2('이 기기에서 동작 센서를 읽을 수 없습니다.')},4000);
+
+  const ctrlQ=new THREE.Quaternion(),yawFix=new THREE.Quaternion();
+  let trig=false,haveCtrl=false;
+  const up=new THREE.Vector3(0,1,0),eu=new THREE.Euler();
+  const yawOf=q=>eu.setFromQuaternion(q,'YXZ').y;
+  function recenter(){yawFix.setFromAxisAngle(up,yawOf(headQ)-yawOf(ctrlQ))}
+  const ctrlSm=new THREE.Quaternion();
+  conn.on('data',m=>{
+    if(m.t==='ctrl'){ctrlQ.fromArray(m.q);trig=!!m.trig;if(!haveCtrl){haveCtrl=true;ctrlSm.copy(ctrlQ);recenter()}}
+    else if(m.t==='recenter'){ctrlSm.copy(ctrlQ);recenter()}
+  });
+
+  const ray=new THREE.Raycaster(),o=new THREE.Vector3(),dir=new THREE.Vector3(),cq=new THREE.Quaternion();
+  let hover=null,grab=null,gd=0,wasTrig=false,dirty=false;
+
+  function frame(){
+    requestAnimationFrame(frame);
+    rig.quaternion.copy(headQ);
+    ctrlSm.slerp(ctrlQ,.6);   /* 컨트롤러 떨림만 살짝 줄임 (머리 추적은 보정 없이 즉시 반영) */
+    ctrl.quaternion.copy(yawFix).multiply(ctrlSm);
+    ctrl.getWorldPosition(o);ctrl.getWorldQuaternion(cq);
+    dir.set(0,0,-1).applyQuaternion(cq);
+    ray.set(o,dir);
+    if(hover){hover.material.emissive.setHex(0)}
+    hover=null;cursor.visible=false;
+    if(grab){
+      if(trig){grab.position.copy(o).addScaledVector(dir,gd);cursor.visible=true;cursor.position.copy(grab.position);grab.material.emissive.setHex(0x333333);dirty=true}
+      else{grab.material.emissive.setHex(0);grab=null;dirty=true}
+    }else if(haveCtrl){
+      const hit=ray.intersectObjects(cubes)[0];
+      if(hit){
+        hover=hit.object;hover.material.emissive.setHex(0x222222);cursor.visible=true;cursor.position.copy(hit.point);
+        if(trig&&!wasTrig){grab=hover;gd=hit.distance}
+      }
+    }
+    lm.color.setHex(trig?0xfacc15:0x38bdf8);
+    wasTrig=trig;
+
+    renderer.setViewport(0,0,W/2,H);renderer.setScissor(0,0,W/2,H);renderer.clear();renderer.render(scene,camL);
+    renderer.setViewport(W/2,0,W/2,H);renderer.setScissor(W/2,0,W/2,H);renderer.clear();renderer.render(scene,camR);
+
+    frames++;const now=performance.now();
+    if(now-tAcc>=1500){
+      const fps=frames*1000/(now-tAcc);frames=0;tAcc=now;
+      if(fps<50&&ratio>.5){ratio=Math.max(.5,ratio-.15);size()}
+      else if(fps>=57&&ratio<maxRatio){ratio=Math.min(maxRatio,ratio+.1);size()}
+    }
+  }
+  frame();
+
+  /* 노트북 미리보기용 전송은 가볍게: 머리 방향만 10Hz, 큐브는 움직였을 때만 */
+  setInterval(()=>{
+    if(!conn.open)return;
+    conn.send({t:'pose',q:headQ.toArray().map(n=>Math.round(n*1000)/1000)});
+    if(dirty){dirty=false;conn.send({t:'cubes',c:cubes.map(c=>c.position.toArray().map(n=>Math.round(n*100)/100))})}
+  },100);
+}
+
+/* ---------- 컨트롤러 폰 ---------- */
+function startController(conn){
+  show('controller');
+  try{navigator.wakeLock&&navigator.wakeLock.request('screen').catch(()=>{})}catch(e){}
+  const q=new THREE.Quaternion(),lastQ=new THREE.Quaternion();let trig=false,last=0,got=false;
+  function send(){if(conn.open){lastQ.copy(q);conn.send({t:'ctrl',q:q.toArray().map(n=>Math.round(n*10000)/10000),trig})}}
+  /* 최대 약 60회/초 전송, 움직임이 없으면 보내지 않음 */
+  trackOrientation(q,()=>{got=true;const n=performance.now();if(n-last>=15&&Math.abs(q.dot(lastQ))<.99999){last=n;send()}});
+  setTimeout(()=>{if(!got)$('cStat').textContent='센서 신호 없음'},4000);
+  const b=$('trig');
+  const down=e=>{e.preventDefault();trig=true;b.classList.add('down');send()};
+  const up=e=>{e.preventDefault();trig=false;b.classList.remove('down');send()};
+  b.addEventListener('touchstart',down,{passive:false});
+  b.addEventListener('touchend',up,{passive:false});
+  b.addEventListener('touchcancel',up,{passive:false});
+  b.addEventListener('mousedown',down);b.addEventListener('mouseup',up);
+  $('recenter').onclick=()=>{if(conn.open)conn.send({t:'recenter'})};
+}
+</script>
+</body>
+</html>
